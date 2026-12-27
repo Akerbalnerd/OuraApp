@@ -304,7 +304,8 @@ impl RingSession {
             .into_iter()
             .map(|f| FeatureState {
                 id: f.id,
-                name: f.name.to_string(),
+                // The app has no step count, so it should not seem to promise one.
+                name: f.name.trim_end_matches(" (real steps)").to_string(),
                 enabled: f.mode.map(|m| m != feature_mode::OFF),
             })
             .collect()

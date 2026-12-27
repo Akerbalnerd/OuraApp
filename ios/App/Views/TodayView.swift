@@ -118,6 +118,11 @@ struct HeartRateChart: View {
     let range: ClosedRange<Date>
     @State private var selected: Date?
 
+    private func hasRoomForLabel(at time: Date) -> Bool {
+        let length = range.upperBound.timeIntervalSince(range.lowerBound)
+        return range.upperBound.timeIntervalSince(time) > length * 0.1
+    }
+
     private struct Point: Identifiable {
         let id: Int64
         let time: Date
@@ -170,9 +175,12 @@ struct HeartRateChart: View {
             .chartYScale(domain: (low - 5)...(high + 5))
             .chartXSelection(value: $selected)
             .chartXAxis {
-                AxisMarks(values: .automatic(desiredCount: 4)) { _ in
+                AxisMarks(values: .automatic(desiredCount: 4)) { value in
                     AxisGridLine().foregroundStyle(Color.gridline)
-                    AxisValueLabel(format: .dateTime.hour())
+                    // A label starts at its line, so one close to the end would be cut off.
+                    if let time = value.as(Date.self), hasRoomForLabel(at: time) {
+                        AxisValueLabel(format: .dateTime.hour())
+                    }
                 }
             }
             .chartYAxis {

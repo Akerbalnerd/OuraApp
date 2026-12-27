@@ -69,7 +69,12 @@ final class SampleDataTests: XCTestCase {
         app.tabBars.buttons["Ring"].tap()
         app.buttons["Connect Apple Health"].tap()
         let all = element("BEGINSWITH", "Turn On All")
-        XCTAssertTrue(all.waitForExistence(timeout: 30), app.debugDescription)
+        // On a freshly started simulator, iOS can give up before its own permission screen opens.
+        if !all.waitForExistence(timeout: 60), app.staticTexts["Authorization session timed out"].exists {
+            app.alerts.buttons["OK"].tap()
+            app.buttons["Connect Apple Health"].tap()
+        }
+        XCTAssertTrue(all.waitForExistence(timeout: 60), app.debugDescription)
         all.tap()
         app.buttons["Allow"].firstMatch.tap()
         let updated = element("CONTAINS", "Updated")
