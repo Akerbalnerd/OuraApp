@@ -50,18 +50,6 @@ jobs:
       - name: Test on a simulator
         working-directory: ios
         run: |
-          # Temporary: what the Mac and the app do during the tests.
-          (while sleep 8; do
-            echo "=== $(date -u +%T) load $(sysctl -n vm.loadavg)"; ps -Aro %cpu,comm | sed -n 2,6p
-            pid=$(pgrep -x OuraApp | tail -1); [ -n "$pid" ] || continue
-            echo "app cpu $(ps -o %cpu= -p "$pid")"
-            sample "$pid" 1 -file "$RUNNER_TEMP/one.txt" >/dev/null 2>&1
-            # The heaviest path through the main thread, by library, and our own code on it.
-            awk '/Call graph/{f=1} /Thread_/{t++} f && t==1' "$RUNNER_TEMP/one.txt" > "$RUNNER_TEMP/main.txt"
-            grep -oE "\(in [^)]+\)" "$RUNNER_TEMP/main.txt" | sort | uniq -c | sort -rn | head -8
-            grep -E "OuraApp.debug|sqlite" "$RUNNER_TEMP/main.txt" | sed -E 's/^[ +!:|]*//' | sort -rn | awk '!s[$2$3$4]++' | head -8
-            sed -E 's/^[ +!:|]*//' "$RUNNER_TEMP/main.txt" | grep -vE "SwiftUI|UIKitCore|CoreFoundation" | sort -rn | awk '!s[$2$3]++' | head -14
-          done) > "$RUNNER_TEMP/busy.txt" 2>&1 &
           xcodebuild test -project OuraApp.xcodeproj -scheme OuraApp \
             -destination 'platform=iOS Simulator,name=iPhone 17' \
             -parallel-testing-enabled NO -retry-tests-on-failure -test-iterations 2 \
@@ -72,7 +60,6 @@ jobs:
           xcrun xcresulttool export attachments \
             --path "$RUNNER_TEMP/tests.xcresult" --output-path "$RUNNER_TEMP/screenshots" || true
           xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/tests.xcresult" || true
-          cut -c1-200 "$RUNNER_TEMP/busy.txt" | sed 's/^/BUSY /' || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:

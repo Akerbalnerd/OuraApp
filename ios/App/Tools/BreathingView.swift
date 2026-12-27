@@ -160,6 +160,7 @@ private struct BreathingSession: View {
             }
         }
         .frame(height: 120)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("Heart rate over the last minute")
     }
 

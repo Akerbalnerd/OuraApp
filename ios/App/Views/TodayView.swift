@@ -165,6 +165,9 @@ struct HeartRateChart: View {
                         series: .value("Run", point.run)
                     )
                     .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                    // The chart is described as a whole. Reading out every minute helps nobody and
+                    // takes the system seconds to prepare.
+                    .accessibilityHidden(true)
                 }
                 if let pick {
                     RuleMark(x: .value("Time", pick.start)).foregroundStyle(.secondary).lineStyle(.init(lineWidth: 1))
@@ -190,6 +193,8 @@ struct HeartRateChart: View {
                 }
             }
             .frame(height: 180)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Heart rate chart, \(Int(low.rounded())) to \(Int(high.rounded())) bpm")
         }
     }
 }

@@ -117,6 +117,7 @@ struct Hypnogram: View {
             AxisMarks(position: .leading) { _ in AxisValueLabel() }
         }
         .frame(height: 170)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("Sleep stages through the night")
     }
 }
