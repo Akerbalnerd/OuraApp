@@ -45,10 +45,24 @@ jobs:
           xcrun simctl boot "iPhone 17"
           xcrun simctl bootstatus "iPhone 17"
           xcrun simctl launch "iPhone 17" com.apple.Health || true
-          sleep 45
+          # A new simulator keeps the Mac busy for minutes, during which apps hardly get to run.
+          for _ in $(seq 40); do
+            sleep 10
+            load=$(sysctl -n vm.loadavg | awk '{print int($2)}')
+            echo "load $load"
+            [ "$load" -ge 12 ] || break
+          done
       - name: Test on a simulator
         working-directory: ios
         run: |
+          # Temporary: what the Mac and the app do during the tests.
+          (while sleep 8; do
+            echo "=== $(date -u +%T) load $(sysctl -n vm.loadavg)"; ps -Aro %cpu,comm | sed -n 2,6p
+            pid=$(pgrep -x OuraApp | tail -1); [ -n "$pid" ] || continue
+            echo "app cpu $(ps -o %cpu= -p "$pid")"
+            sample "$pid" 1 -file "$RUNNER_TEMP/one.txt" >/dev/null 2>&1
+            awk '/Call graph/{f=1} /Thread_/{t++} f && t==1' "$RUNNER_TEMP/one.txt" | grep -E "OuraApp|SwiftUI|oura_|Thread_|sqlite|Charts" | head -30
+          done) > "$RUNNER_TEMP/busy.txt" 2>&1 &
           xcodebuild test -project OuraApp.xcodeproj -scheme OuraApp \
             -destination 'platform=iOS Simulator,name=iPhone 17' \
             -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/tests.xcresult" -quiet
@@ -58,6 +72,7 @@ jobs:
           xcrun xcresulttool export attachments \
             --path "$RUNNER_TEMP/tests.xcresult" --output-path "$RUNNER_TEMP/screenshots" || true
           xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/tests.xcresult" || true
+          cut -c1-200 "$RUNNER_TEMP/busy.txt" | sed 's/^/BUSY /' || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
