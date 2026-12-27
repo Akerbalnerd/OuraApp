@@ -137,6 +137,9 @@ struct StoredNight {
 pub struct HealthStore {
     directory: PathBuf,
     db: Mutex<Connection>,
+    /// Working out the health data can take a while. The screens read through their own connection,
+    /// so they show the last state meanwhile instead of standing still.
+    reader: Mutex<Connection>,
 }
 
 #[uniffi::export]
@@ -144,9 +147,13 @@ impl HealthStore {
     #[uniffi::constructor]
     pub fn open(directory: String) -> Result<Self, CoreError> {
         let directory = PathBuf::from(directory);
-        let db = Connection::open(directory.join("health.db"))?;
+        let path = directory.join("health.db");
+        let db = Connection::open(&path)?;
+        // With this log, reading goes on while something else writes.
+        db.pragma_update(None, "journal_mode", "WAL")?;
         db.execute_batch(SCHEMA)?;
-        Ok(Self { directory, db: Mutex::new(db) })
+        let reader = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        Ok(Self { directory, db: Mutex::new(db), reader: Mutex::new(reader) })
     }
 
     /// Bring the health data up to date with the downloaded events. Returns whether anything
@@ -195,7 +202,7 @@ impl HealthStore {
         from_ms: i64,
         to_ms: i64,
     ) -> Result<Vec<Sample>, CoreError> {
-        samples(&self.lock(), kind, from_ms, to_ms)
+        samples(&self.reader(), kind, from_ms, to_ms)
     }
 
     /// Samples that changed after `revision`, in the order they changed.
@@ -205,7 +212,7 @@ impl HealthStore {
         revision: i64,
     ) -> Result<Vec<Sample>, CoreError> {
         query_samples(
-            &self.lock(),
+            &self.reader(),
             "SELECT start_ms, end_ms, value, revision FROM samples
              WHERE kind = ?1 AND revision > ?2 ORDER BY revision, start_ms",
             params![kind as i64, revision],
@@ -214,19 +221,23 @@ impl HealthStore {
 
     /// Nights that ended in `from_ms..to_ms`, oldest first.
     pub fn nights(&self, from_ms: i64, to_ms: i64) -> Result<Vec<Night>, CoreError> {
-        let db = self.lock();
+        let db = self.reader();
         query_nights(&db, "end_ms >= ?1 AND end_ms < ?2 ORDER BY start_ms", params![from_ms, to_ms])
     }
 
     /// Nights that changed after `revision`, in the order they changed.
     pub fn nights_since(&self, revision: i64) -> Result<Vec<Night>, CoreError> {
-        query_nights(&self.lock(), "revision > ?1 ORDER BY revision, start_ms", params![revision])
+        query_nights(&self.reader(), "revision > ?1 ORDER BY revision, start_ms", params![revision])
     }
 }
 
 impl HealthStore {
     fn lock(&self) -> MutexGuard<'_, Connection> {
         self.db.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn reader(&self) -> MutexGuard<'_, Connection> {
+        self.reader.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
 
@@ -505,4 +516,22 @@ fn earlier_temperatures(db: &Connection, before_ms: i64) -> Result<Vec<f64>, Cor
 #[uniffi::export]
 pub fn has_ring_data(directory: String) -> bool {
     Path::new(&directory).join(EVENTS_DB).exists()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn screens_can_read_during_an_analysis() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = HealthStore::open(directory.path().to_str().unwrap().into()).unwrap();
+        let mut db = store.lock();
+        let tx = db.transaction().unwrap();
+        set_meta(&tx, "basis", "half done").unwrap();
+        // Would never return if it waited for the analysis.
+        assert_eq!(store.nights(0, i64::MAX).unwrap(), []);
+        assert_eq!(store.samples(SampleKind::HeartRate, 0, i64::MAX).unwrap(), []);
+        tx.commit().unwrap();
+    }
 }
