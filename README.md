@@ -1,13 +1,14 @@
 # OuraApp
 
 An iPhone app that reads an Oura ring over Bluetooth, shows what it measured and adds it to
-Apple Health. It needs no Oura account and sends nothing anywhere.
+Apple Health. It needs no Oura account and sends your health data nowhere.
 
 It is built on [open_oura](https://github.com/Akerbalnerd/open_oura), the open-source
 implementation of the ring's protocol. It is not made or endorsed by Oura, and it is not a medical
 device.
 
-**Status:** tested against a simulated ring only. It has not been used with a real ring yet.
+**Status:** tested against a simulated ring only. It has not been used with a real ring or real
+Frame glasses yet.
 
 ## What it does
 
@@ -17,6 +18,21 @@ device.
   rate and active energy, with trends.
 - Shows a live heart rate.
 - Switches the ring's automatic measurements on and off.
+- **Experiments:** log your evenings and compare the nights that follow.
+- **Breathing:** slow breathing with your live heart rate.
+- **Smart alarm** (iOS 26 and later): rings earlier when you stir. Keep a normal alarm as a backup.
+- **Gestures:** double tap, triple tap or shake the ring. The thresholds are guesses until someone
+  tunes them with a real ring.
+- **Automations:** a notification when a night meets your rule. On iOS 27 it can start a Shortcut.
+
+### On Brilliant Labs Frame glasses
+
+- **Teleprompter:** your script page by page, turned by the ring, a tap on the glasses or a timer.
+- **Directions:** the next turn on a walking or cycling route (cycling from iOS 26 on). Routes come
+  from Apple Maps, so Apple receives your position and destination.
+
+Frame pairs with one phone at a time. While this app is connected, it interrupts the program that
+runs on the glasses, and starts it again when you disconnect. Nothing is installed on them.
 
 ### What goes into Apple Health
 
@@ -64,7 +80,8 @@ simulator too.
 ## How it is put together
 
 - `core/` is Rust. It uses the open_oura crates for the protocol, storage and sleep analysis, and
-  turns the ring's events into health data. `sim.rs` is a simulated ring for tests and sample data.
+  turns the ring's events into health data. `frame.rs` lays out what the glasses show, `route.rs`
+  follows a route. `sim.rs` is a simulated ring for tests and sample data.
 - `ios/` is Swift. It does the Bluetooth connection, Apple Health and the screens.
 
 The raw events are kept in an open_oura database, so better decoders can be applied to old data.

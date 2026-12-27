@@ -39,6 +39,29 @@ jobs:
           xcodebuild build -project OuraApp.xcodeproj -scheme OuraApp -configuration Release \
             -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/device" \
             CODE_SIGNING_ALLOWED=NO -quiet
+      # Temporary: shows whether a step's instruction belongs to the start or the end of its path.
+      - name: Probe directions
+        continue-on-error: true
+        timeout-minutes: 3
+        run: |
+          cat > "$RUNNER_TEMP/main.swift" <<'EOF'
+          import MapKit
+          func item(_ a: Double, _ b: Double) -> MKMapItem { MKMapItem(placemark: MKPlacemark(coordinate: .init(latitude: a, longitude: b))) }
+          for type in [MKDirectionsTransportType.walking, .cycling] {
+              let request = MKDirections.Request()
+              request.source = item(37.3318, -122.0296)
+              request.destination = item(37.3327, -122.0053)
+              request.transportType = type
+              do {
+                  for step in try await MKDirections(request: request).calculate().routes[0].steps {
+                      var c = [CLLocationCoordinate2D](repeating: .init(), count: step.polyline.pointCount)
+                      step.polyline.getCoordinates(&c, range: NSRange(location: 0, length: c.count))
+                      print("STEP", type.rawValue, Int(step.distance), step.instructions, "|", c.map { "\($0.latitude),\($0.longitude)" }.joined(separator: " "))
+                  }
+              } catch { print("STEP failed", error) }
+          }
+          EOF
+          swiftc "$RUNNER_TEMP/main.swift" -o "$RUNNER_TEMP/probe" && "$RUNNER_TEMP/probe"
       # Health's permission screen can time out on a simulator that is still busy starting.
       - name: Start the simulator
         run: |

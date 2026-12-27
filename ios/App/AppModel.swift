@@ -37,6 +37,12 @@ final class AppModel {
     let health = AppleHealth()
     let gestures = GestureSettings()
     let alarm = SmartAlarm()
+    let glasses = FrameGlasses()
+    let prompter: Teleprompter
+    let directions: Directions
+    var controlsGlassesWithRing = UserDefaults.standard.object(forKey: "glassesRing") as? Bool ?? true {
+        didSet { defaults.set(controlsGlassesWithRing, forKey: "glassesRing") }
+    }
     private(set) var notebook = Notebook(file: URL.applicationSupportDirectory.appending(path: "notebook.json"))
     private(set) var store: HealthStore?
 
@@ -52,6 +58,18 @@ final class AppModel {
 
     private static let sampleKey = Data(repeating: 7, count: 16)
     private let defaults = UserDefaults.standard
+    /// Listening began for the glasses, so it ends with them.
+    @ObservationIgnored private var listensForGlasses = false
+
+    init() {
+        prompter = Teleprompter(glasses: glasses)
+        directions = Directions(glasses: glasses)
+        glasses.onTap = { [weak self] in
+            self?.prompter.turn(by: 1)
+            self?.directions.toggleHidden()
+        }
+        directions.onFinish = { [weak self] in self?.stopGlasses() }
+    }
 
     // MARK: Start and setup
 
@@ -119,6 +137,7 @@ final class AppModel {
                 try session.pair(key: Self.sampleKey, directory: directory.path)
             }
             simulated = session
+            glasses.isSimulated = true
             ring = SavedRing(info: info, peripheral: UUID())
             openStore(in: directory)
             notebook = .sample()
@@ -131,6 +150,9 @@ final class AppModel {
 
     /// Forget the ring and delete what was downloaded from it. Apple Health keeps its data.
     func removeRing() {
+        stopGlasses()
+        glasses.disconnect()
+        glasses.isSimulated = false
         setListening(false)
         clearAlarm()
         if setup == .sample {
@@ -342,9 +364,43 @@ final class AppModel {
     private func recognized(_ gesture: Gesture) {
         guard isListening else { return }
         seenGestures.append(SeenGesture(gesture: gesture))
+        // While the ring controls the glasses, a gesture does nothing else.
+        if prompter.isRunning || directions.isRunning {
+            guard controlsGlassesWithRing else { return }
+            prompter.handle(gesture)
+            if gesture == .doubleTap { directions.toggleHidden() }
+            return
+        }
         if gestures.notifies.contains(gesture) {
             Notifier.send(title: gesture.name, body: "Recognized by your ring.")
         }
+    }
+
+    // MARK: Glasses
+
+    func startPrompter(_ script: Script, wordsPerMinute: Int) {
+        stopGlasses()
+        prompter.start(script, wordsPerMinute: wordsPerMinute)
+        listenForGlasses()
+    }
+
+    func startDirections() {
+        stopGlasses()
+        directions.start()
+        listenForGlasses()
+    }
+
+    func stopGlasses() {
+        prompter.stop()
+        directions.stop()
+        if listensForGlasses { setListening(false) }
+        listensForGlasses = false
+    }
+
+    private func listenForGlasses() {
+        guard controlsGlassesWithRing, !isListening, !alarm.isSet else { return }
+        listensForGlasses = true
+        setListening(true)
     }
 
     func setAlarm(time: Date, window: TimeInterval) async {

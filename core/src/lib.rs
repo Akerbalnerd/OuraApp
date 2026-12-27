@@ -6,17 +6,24 @@
 //! comes from the open_oura crates.
 
 mod clock;
+mod frame;
 mod health;
 mod insights;
 mod metrics;
 mod motion;
+mod route;
 pub mod session;
 mod sim;
 mod transport;
 
+pub use frame::{
+    distance, frame_done, frame_programs, frame_setup, is_frame_tap, message_page, navigation_page, prompter_pages,
+    FrameBlock, FrameColor, FramePage, FrameText, PrompterPage,
+};
 pub use health::{HealthStore, Night, Profile, Sample, SampleKind, Segment, Sex, SleepStage};
 pub use insights::{breathing_swing, compare_nights, difference_from_usual, Comparison, Heartbeat};
 pub use motion::{Gesture, Sensitivity, StirDetector};
+pub use route::{navigator, GeoPoint, Guidance, Navigator, RouteStep, Turn};
 pub use session::{
     generate_key, FeatureState, LiveHeartRateObserver, MotionObserver, RingInfo, RingSession, SyncObserver,
     SyncReport,

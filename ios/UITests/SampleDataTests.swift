@@ -1,3 +1,4 @@
+import CoreLocation
 import XCTest
 
 /// Drives the app against the simulated ring: pairing, download, analysis, every screen, live
@@ -107,6 +108,57 @@ final class SampleDataTests: XCTestCase {
         keepScreenshot("rule")
         app.buttons["Cancel"].tap()
         keepScreenshot("automations")
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+    }
+
+    func testGlasses() {
+        app.launch()
+        waitForSync()
+        app.tabBars.buttons["Tools"].tap()
+
+        open("Teleprompter")
+        app.buttons["Connect to Frame"].tap()
+        XCTAssertTrue(element("CONTAINS", "Connected").waitForExistence(timeout: 5), app.debugDescription)
+        app.buttons["Welcome talk"].firstMatch.tap()
+        let preview = app.descendants(matching: .any)["glasses-preview"].firstMatch
+        XCTAssertTrue(preview.waitForExistence(timeout: 10))
+        keepScreenshot("script")
+        app.buttons["Start"].tap()
+        XCTAssertTrue(app.buttons["End"].waitForExistence(timeout: 10))
+        XCTAssertTrue(preview.label.contains("Good evening"), preview.label)
+        // The simulated ring is tapped twice every few seconds.
+        let turned = expectation(for: NSPredicate(format: "label CONTAINS '2 of '"), evaluatedWith: preview)
+        wait(for: [turned], timeout: 30)
+        keepScreenshot("teleprompter")
+        app.buttons["End"].tap()
+        goBack()
+        goBack()
+
+        XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: 37.3318, longitude: -122.0296))
+        open("Directions")
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow While Using App"]
+        if allow.waitForExistence(timeout: 10) { allow.tap() }
+        let search = app.textFields["Where to?"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        // Taps would hide the directions.
+        app.switches["Control with the ring"].switches.firstMatch.tap()
+        search.tap()
+        search.typeText("Apple Park Visitor Center\n")
+        let place = app.buttons["place"].firstMatch
+        XCTAssertTrue(place.waitForExistence(timeout: 60), app.debugDescription)
+        place.tap()
+        let start = app.buttons["Start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        let ready = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: start)
+        wait(for: [ready], timeout: 60)
+        start.tap()
+        let guided = expectation(for: NSPredicate(format: "label CONTAINS 'to go'"), evaluatedWith: preview)
+        wait(for: [guided], timeout: 30)
+        // Time for the map to load.
+        sleep(5)
+        keepScreenshot("directions")
+        app.buttons["Stop"].tap()
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
         XCTAssertFalse(app.alerts.firstMatch.exists)
     }
 

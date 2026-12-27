@@ -9,6 +9,8 @@ struct ToolsView: View {
                 link("Smart alarm", "Wakes you when you start to stir", "alarm") { SmartAlarmView() }
                 link("Gestures", "Tap or shake the ring to start something", "hand.tap") { GesturesView() }
                 link("Automations", "Notifications and Shortcuts from your nights", "bolt") { AutomationsView() }
+                link("Teleprompter", "Your script on Frame glasses", "text.alignleft") { TeleprompterView() }
+                link("Directions", "Walk or cycle with Frame glasses", "arrow.triangle.turn.up.right.diamond") { DirectionsView() }
             }
             .navigationTitle("Tools")
         }

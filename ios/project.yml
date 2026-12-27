@@ -44,10 +44,11 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        UIBackgroundModes: [bluetooth-central, fetch]
+        UIBackgroundModes: [bluetooth-central, fetch, location]
         BGTaskSchedulerPermittedIdentifiers: [com.akerbalnerd.ouraapp.sync]
         ITSAppUsesNonExemptEncryption: false
-        NSBluetoothAlwaysUsageDescription: Connects to your ring to download its measurements.
+        NSBluetoothAlwaysUsageDescription: Connects to your ring to download its measurements, and to Frame glasses if you use them.
+        NSLocationWhenInUseUsageDescription: Finds the way to a place you choose and shows the next turn on your glasses.
         NSAlarmKitUsageDescription: Wakes you at the time you set, or a little earlier when you start to stir.
         NSHealthShareUsageDescription: Uses your age, sex, height and weight to work out calories and sleep stages.
         NSHealthUpdateUsageDescription: Adds the heart rate, sleep, breathing, oxygen and energy your ring measured to Apple Health, and your breathing sessions.

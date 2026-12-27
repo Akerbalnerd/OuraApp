@@ -11,6 +11,7 @@ final class Notebook {
         var evenings: [String: Set<String>] = [:]
         var rules: [Rule] = []
         var breathing: [BreathingRecord] = []
+        var scripts: [Script] = []
     }
 
     var contents: Contents { didSet { save() } }
@@ -35,6 +36,13 @@ final class Notebook {
             let evening = Evening(daysAgo: daysAgo)
             contents.evenings[evening.key] = daysAgo.isMultiple(of: 2) ? ["Alcohol"] : []
         }
+        contents.scripts = [Script(title: "Welcome talk", text: """
+            Good evening, and thank you all for coming.
+
+            Tonight I want to show you what a ring and a pair of glasses can do together. I tap the ring twice, and the next page appears in front of my eyes.
+
+            You keep looking at me, and I keep looking at you.
+            """)]
         return Notebook(file: nil, contents: contents)
     }
 }
