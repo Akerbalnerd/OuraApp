@@ -138,6 +138,7 @@ final class AppModel {
             }
             simulated = session
             glasses.isSimulated = true
+            directions.isSimulated = true
             ring = SavedRing(info: info, peripheral: UUID())
             openStore(in: directory)
             notebook = .sample()
@@ -153,6 +154,8 @@ final class AppModel {
         stopGlasses()
         glasses.disconnect()
         glasses.isSimulated = false
+        directions.forget()
+        directions.isSimulated = false
         setListening(false)
         clearAlarm()
         if setup == .sample {

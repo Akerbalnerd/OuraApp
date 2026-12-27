@@ -145,12 +145,7 @@ final class SampleDataTests: XCTestCase {
         search.tap()
         search.typeText("Apple Park Visitor Center\n")
         let place = app.buttons["place"].firstMatch
-        // Apple's servers do not always answer the first time.
-        for _ in 0..<3 where !place.waitForExistence(timeout: 20) {
-            search.tap()
-            search.typeText("\n")
-        }
-        XCTAssertTrue(place.exists, app.debugDescription)
+        XCTAssertTrue(place.waitForExistence(timeout: 20), app.debugDescription)
         place.tap()
         let start = app.buttons["Start"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
@@ -163,8 +158,8 @@ final class SampleDataTests: XCTestCase {
         sleep(5)
         // A little further along the way.
         XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: 37.3310, longitude: -122.02966))
-        sleep(3)
-        XCTAssertTrue(preview.label.contains("to go"), preview.label)
+        let turn = expectation(for: NSPredicate(format: "label CONTAINS 'Take a left onto Mariani Ave'"), evaluatedWith: preview)
+        wait(for: [turn], timeout: 20)
         keepScreenshot("directions")
         app.buttons["Stop"].tap()
         XCTAssertTrue(start.waitForExistence(timeout: 10))
