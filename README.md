@@ -32,7 +32,7 @@ Frame glasses yet.
   from Apple Maps, so Apple receives your position and destination.
 
 Frame pairs with one phone at a time. While this app is connected, it interrupts the program that
-runs on the glasses, and starts it again when you disconnect. Nothing is installed on them.
+runs on the glasses, and starts it again when you disconnect. Nothing is stored on them.
 
 ### What goes into Apple Health
 
