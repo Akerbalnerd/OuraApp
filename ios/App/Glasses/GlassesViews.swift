@@ -58,12 +58,18 @@ struct GlassesSection: View {
             if let problem = model.glasses.problem {
                 Text(problem).font(.subheadline).foregroundStyle(.secondary)
             }
-            Toggle("Control with the ring", isOn: $model.controlsGlassesWithRing)
-                .disabled(model.alarm.isSet)
+            if model.hasRingForGlasses {
+                Toggle("Control with the ring", isOn: $model.controlsGlassesWithRing)
+                    .disabled(model.alarm.isSet)
+            }
         } header: {
             Text("Glasses")
         } footer: {
-            Text(model.alarm.isSet ? "The ring is busy with the smart alarm. Tap the glasses instead." : controls)
+            if !model.hasRingForGlasses {
+                Text("Tap the glasses to control them. With your own ring connected, you can use the ring as well.")
+            } else {
+                Text(model.alarm.isSet ? "The ring is busy with the smart alarm. Tap the glasses instead." : controls)
+            }
         }
     }
 

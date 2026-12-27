@@ -137,8 +137,11 @@ final class AppModel {
                 try session.pair(key: Self.sampleKey, directory: directory.path)
             }
             simulated = session
+            // On an iPhone, the glasses and the way are real, also without a ring.
+            #if targetEnvironment(simulator)
             glasses.isSimulated = true
             directions.isSimulated = true
+            #endif
             ring = SavedRing(info: info, peripheral: UUID())
             openStore(in: directory)
             notebook = .sample()
@@ -369,7 +372,7 @@ final class AppModel {
         seenGestures.append(SeenGesture(gesture: gesture))
         // While the ring controls the glasses, a gesture does nothing else.
         if prompter.isRunning || directions.isRunning {
-            guard controlsGlassesWithRing else { return }
+            guard ringControlsGlasses else { return }
             prompter.handle(gesture)
             if gesture == .doubleTap { directions.toggleHidden() }
             return
@@ -380,6 +383,11 @@ final class AppModel {
     }
 
     // MARK: Glasses
+
+    /// The simulated ring taps all the time, which would only get in the way on real glasses.
+    var hasRingForGlasses: Bool { setup == .ring || glasses.isSimulated }
+
+    private var ringControlsGlasses: Bool { controlsGlassesWithRing && hasRingForGlasses }
 
     func startPrompter(_ script: Script, wordsPerMinute: Int) {
         stopGlasses()
@@ -401,7 +409,7 @@ final class AppModel {
     }
 
     private func listenForGlasses() {
-        guard controlsGlassesWithRing, !isListening, !alarm.isSet else { return }
+        guard ringControlsGlasses, !isListening, !alarm.isSet else { return }
         listensForGlasses = true
         setListening(true)
     }

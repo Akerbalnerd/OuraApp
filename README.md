@@ -75,7 +75,8 @@ In Xcode, choose your team under **Signing & Capabilities**, change the bundle i
 your own, connect your iPhone and press Run.
 
 To look around without a ring, choose **sample data** on the first screen. It works in the
-simulator too.
+simulator too. On an iPhone, real Frame glasses work with sample data as well: tap them, or use the
+buttons on the iPhone.
 
 ## How it is put together
 
