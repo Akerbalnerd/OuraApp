@@ -4,9 +4,6 @@ import Observation
 /// What the screens show, and the only place that starts work.
 @MainActor @Observable
 final class AppModel {
-    /// One for the whole app, because Shortcuts can start it without a screen.
-    static let shared = AppModel()
-
     enum Setup {
         case loading
         case needed
@@ -62,21 +59,13 @@ final class AppModel {
         guard setup == .loading else { return }
         if ProcessInfo.processInfo.arguments.contains("-sampleData") {
             await showSampleData()
-            return
-        }
-        openSaved()
-        await syncIfStale()
-    }
-
-    /// Everything about starting that needs no ring nearby.
-    func openSaved() {
-        guard setup == .loading else { return }
-        if RingKey.load() != nil, let saved = SavedRing.load() {
+        } else if RingKey.load() != nil, let saved = SavedRing.load() {
             ring = saved
             lastSync = defaults.object(forKey: "lastSync") as? Date
             openStore(in: Self.dataDirectory)
             setup = .ring
             if alarm.isSet { waitForAlarm() }
+            await syncIfStale()
         } else {
             setup = .needed
         }
@@ -180,11 +169,8 @@ final class AppModel {
         if setup == .ring, !isBusy { await sync(quietly: true) }
     }
 
-    /// Returns whether the ring was reached and read to the end.
-    @discardableResult
-    func sync(quietly: Bool = false) async -> Bool {
-        guard !isBusy, let directory = currentDirectory else { return false }
-        var isComplete = false
+    func sync(quietly: Bool = false) async {
+        guard !isBusy, let directory = currentDirectory else { return }
         activity = .connecting
         defer { activity = .none }
         problem = nil
@@ -204,13 +190,11 @@ final class AppModel {
             }
             lastSync = .now
             if setup == .ring { defaults.set(lastSync, forKey: "lastSync") }
-            isComplete = true
         } catch {
             if !quietly { show(error) }
         }
         // Also after a broken download: whatever did arrive is worth showing.
         await analyze()
-        return isComplete
     }
 
     private func downloaded(_ events: Int) {

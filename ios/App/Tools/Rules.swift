@@ -59,9 +59,6 @@ struct AutomationsView: View {
             Section("Start a Shortcut from a rule") {
                 Text("On iOS 27, open Shortcuts and add an automation for a notification from OuraApp. Filter for the rule’s name.")
             }
-            Section("Use your nights in a Shortcut") {
-                Text("Shortcuts has two actions from this app: “Sync Ring” and “Get Last Night”. Start them with any trigger, such as your alarm, and decide with “If”.")
-            }
         }
         .navigationTitle("Automations")
         .navigationBarTitleDisplayMode(.inline)

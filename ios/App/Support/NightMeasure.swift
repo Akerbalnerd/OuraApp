@@ -1,19 +1,8 @@
-import AppIntents
 import Foundation
 
-/// The numbers of a night that can be charted, compared and used in rules and Shortcuts.
-enum NightMeasure: String, CaseIterable, Codable, Identifiable, AppEnum {
+/// The numbers of a night that can be charted, compared and used in rules.
+enum NightMeasure: String, CaseIterable, Codable, Identifiable {
     case asleep, restingHeartRate, hrv, breathing, oxygen, temperature
-
-    static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Measure")
-    static let caseDisplayRepresentations: [NightMeasure: DisplayRepresentation] = [
-        .asleep: "Time asleep (hours)",
-        .restingHeartRate: "Resting heart rate",
-        .hrv: "HRV",
-        .breathing: "Breathing",
-        .oxygen: "Blood oxygen",
-        .temperature: "Skin temperature",
-    ]
 
     var id: String { rawValue }
 

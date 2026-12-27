@@ -4,7 +4,7 @@ import UserNotifications
 
 @main
 struct OuraApp: App {
-    @State private var model = AppModel.shared
+    @State private var model = AppModel()
     @Environment(\.scenePhase) private var phase
 
     init() {
