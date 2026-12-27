@@ -145,7 +145,12 @@ final class SampleDataTests: XCTestCase {
         search.tap()
         search.typeText("Apple Park Visitor Center\n")
         let place = app.buttons["place"].firstMatch
-        XCTAssertTrue(place.waitForExistence(timeout: 60), app.debugDescription)
+        // Apple's servers do not always answer the first time.
+        for _ in 0..<3 where !place.waitForExistence(timeout: 20) {
+            search.tap()
+            search.typeText("\n")
+        }
+        XCTAssertTrue(place.exists, app.debugDescription)
         place.tap()
         let start = app.buttons["Start"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))

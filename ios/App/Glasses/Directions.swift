@@ -61,7 +61,9 @@ final class Directions: NSObject {
             places = try await MKLocalSearch(request: request).start().mapItems
         } catch {
             places = []
-            problem = "Nothing found for “\(text)”."
+            problem = (error as? MKError)?.code == .placemarkNotFound
+                ? "Nothing found for “\(text)”."
+                : "Apple Maps did not answer the search. Try again in a moment. (\(error.localizedDescription))"
         }
     }
 
