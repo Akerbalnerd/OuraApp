@@ -27,6 +27,8 @@ pub struct FrameText {
     pub text: String,
     pub x: u32,
     pub y: u32,
+    /// How wide Frame draws it, for a preview in another font.
+    pub width: u32,
     pub color: FrameColor,
 }
 
@@ -141,7 +143,8 @@ fn wrap(text: &str, limit: u32) -> Vec<String> {
 }
 
 fn text(text: impl Into<String>, x: u32, y: u32, color: FrameColor) -> FrameText {
-    FrameText { text: text.into(), x, y, color }
+    let text = text.into();
+    FrameText { width: width(&text), text, x, y, color }
 }
 
 /// A page of a script, and how many words it holds.

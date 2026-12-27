@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// What the glasses show. Frame's own font looks a little different.
+/// What the glasses show, with every line as wide as Frame draws it. Its own font looks different.
 struct GlassesPreview: View {
     let page: FramePage
 
@@ -16,9 +16,11 @@ struct GlassesPreview: View {
                     with: .color(.white))
             }
             for line in page.texts {
-                context.draw(
-                    Text(line.text).font(.system(size: 39)).foregroundStyle(line.color.color),
-                    at: CGPoint(x: Double(line.x) - 1, y: Double(line.y) - 1), anchor: .topLeading)
+                let text = context.resolve(Text(line.text).font(.system(size: 42)).foregroundStyle(line.color.color))
+                var place = context
+                place.translateBy(x: Double(line.x) - 1, y: Double(line.y) - 1)
+                place.scaleBy(x: Double(line.width) / max(1, text.measure(in: CGSize(width: 5000, height: 100)).width), y: 1)
+                place.draw(text, at: .zero, anchor: .topLeading)
             }
         }
         .aspectRatio(640 / 400, contentMode: .fit)

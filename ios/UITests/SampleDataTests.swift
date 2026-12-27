@@ -156,6 +156,10 @@ final class SampleDataTests: XCTestCase {
         wait(for: [guided], timeout: 30)
         // Time for the map to load.
         sleep(5)
+        // A little further along the way.
+        XCUIDevice.shared.location = XCUILocation(location: CLLocation(latitude: 37.3310, longitude: -122.02966))
+        sleep(3)
+        XCTAssertTrue(preview.label.contains("to go"), preview.label)
         keepScreenshot("directions")
         app.buttons["Stop"].tap()
         XCTAssertTrue(start.waitForExistence(timeout: 10))

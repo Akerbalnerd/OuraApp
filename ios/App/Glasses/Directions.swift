@@ -122,8 +122,14 @@ final class Directions: NSObject {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(5))
                 guard !Task.isCancelled, isRunning, !hasArrived else { return }
+                let age = -(position?.timestamp.timeIntervalSinceNow ?? -60)
+                // Starting again asks for a new position, also from someone who stands still.
+                if age > 15 {
+                    manager.stopUpdatingLocation()
+                    manager.startUpdatingLocation()
+                }
                 // Better no directions than old ones.
-                if (position?.timestamp.timeIntervalSinceNow ?? -60) < -20 { show(messagePage(message: "Waiting for GPS")) }
+                if age > 30 { show(messagePage(message: "Waiting for GPS")) }
             }
         }
     }

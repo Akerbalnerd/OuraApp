@@ -22,7 +22,7 @@ pub struct GeoPoint {
     pub longitude: f64,
 }
 
-/// An instruction, and the path to follow after carrying it out.
+/// A path, and what to do at the end of it. That is how MapKit hands out its steps.
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct RouteStep {
     pub instruction: String,
@@ -77,7 +77,8 @@ struct Progress {
     strays: u32,
 }
 
-/// Gives a navigator for the route, or nothing when the steps hold no path.
+/// Gives a navigator for the route, or nothing when the steps hold no path. `arrival` is used when
+/// the last step has no instruction.
 #[uniffi::export]
 pub fn navigator(steps: Vec<RouteStep>, arrival: String) -> Option<Arc<Navigator>> {
     Navigator::new(steps, arrival).map(Arc::new)
@@ -123,12 +124,8 @@ impl Navigator {
         let origin = *steps.iter().flat_map(|s| &s.path).next()?;
         let mut points: Vec<Point> = vec![];
         let mut along = vec![];
-        let mut starts = vec![];
+        let mut ends = vec![];
         for step in &steps {
-            if step.path.is_empty() {
-                continue;
-            }
-            starts.push((along.last().copied().unwrap_or(0.0), step.instruction.trim()));
             for p in &step.path {
                 let point = project(origin, *p);
                 match points.last() {
@@ -143,6 +140,7 @@ impl Navigator {
                     }
                 }
             }
+            ends.push((along.last().copied().unwrap_or(0.0), step.instruction.trim()));
         }
         if points.len() < 2 {
             return None;
@@ -150,9 +148,15 @@ impl Navigator {
         let mut navigator =
             Self { origin, points, along, maneuvers: vec![], progress: Mutex::default() };
         let total = navigator.total();
-        let mut maneuvers: Vec<Maneuver> = starts
+        // The last step says on which side of the street the destination is.
+        let arrival = match ends.last() {
+            Some((_, last)) if !last.is_empty() => last.to_string(),
+            _ => arrival,
+        };
+        let mut maneuvers: Vec<Maneuver> = ends
             .into_iter()
-            .filter(|(at, instruction)| !instruction.is_empty() && *at < total - 1.0)
+            // The first step has no length. It only asks to go to where the route starts.
+            .filter(|(at, instruction)| !instruction.is_empty() && *at >= 1.0 && *at < total - 1.0)
             .map(|(at, instruction)| Maneuver {
                 at,
                 turn: navigator.turn_at(at),
@@ -194,9 +198,6 @@ impl Navigator {
 
     /// Taken from the shape of the route, as the instructions come in the phone's language.
     fn turn_at(&self, at: f64) -> Turn {
-        if at < 1.0 {
-            return Turn::Straight;
-        }
         let corner = self.point_at(at);
         let before = bearing(self.point_at(at - DIRECTION_M), corner);
         let after = bearing(corner, self.point_at(at + DIRECTION_M));
@@ -254,10 +255,10 @@ mod tests {
     fn route() -> Navigator {
         Navigator::new(
             vec![
-                step("", &[(0.0, 0.0), (0.0, 0.0)]),
-                step("Start north", &[(0.0, 0.0), (0.0, 150.0), (0.0, 300.0)]),
-                step("Turn right", &[(0.0, 300.0), (200.0, 300.0)]),
-                step("Turn right again", &[(200.0, 300.0), (200.0, 200.0)]),
+                step("Proceed to the route", &[(0.0, 0.0)]),
+                step("Turn right", &[(0.0, 0.0), (0.0, 150.0), (0.0, 300.0)]),
+                step("Turn right again", &[(0.0, 300.0), (200.0, 300.0)]),
+                step("The destination is on your left", &[(200.0, 300.0), (200.0, 200.0)]),
             ],
             "You are there".into(),
         )
@@ -268,7 +269,7 @@ mod tests {
     fn guides_from_turn_to_turn() {
         let route = route();
         let start = route.update(at(2.0, 1.0), 5.0);
-        assert_eq!((start.instruction.as_str(), start.turn), ("Start north", Turn::Straight));
+        assert_eq!((start.instruction.as_str(), start.turn), ("Turn right", Turn::Right));
         assert!((start.meters_left - 599.0).abs() < 2.0, "{start:?}");
 
         let walking = route.update(at(-6.0, 100.0), 5.0);
@@ -279,7 +280,7 @@ mod tests {
         assert_eq!(route.update(at(4.0, 300.0), 5.0).instruction, "Turn right");
         assert_eq!(route.update(at(30.0, 303.0), 5.0).instruction, "Turn right again");
         let last = route.update(at(200.0, 250.0), 5.0);
-        assert_eq!((last.instruction.as_str(), last.turn, last.arrived), ("You are there", Turn::Arrive, false));
+        assert_eq!((last.instruction.as_str(), last.turn, last.arrived), ("The destination is on your left", Turn::Arrive, false));
         assert!(route.update(at(203.0, 206.0), 5.0).arrived);
     }
 
@@ -299,13 +300,42 @@ mod tests {
     fn does_not_skip_a_loop() {
         // Out and back along the same street, 400 m each way.
         let route = Navigator::new(
-            vec![step("Go", &[(0.0, 0.0), (0.0, 400.0)]), step("Turn around", &[(0.0, 400.0), (0.0, 0.0)])],
+            vec![step("Turn around", &[(0.0, 0.0), (0.0, 400.0)]), step("", &[(0.0, 400.0), (0.0, 0.0)])],
             "Home".into(),
         )
         .unwrap();
         let guidance = route.update(at(0.0, 50.0), 5.0);
         assert_eq!((guidance.instruction.as_str(), guidance.turn), ("Turn around", Turn::Around));
         assert!((guidance.meters_left - 750.0).abs() < 1.0);
+    }
+
+    /// The end of a walking route in Cupertino, as Apple Maps gave it.
+    #[test]
+    fn follows_steps_from_apple_maps() {
+        let step = |instruction: &str, path: &[(f64, f64)]| RouteStep {
+            instruction: instruction.into(),
+            path: path.iter().map(|p| GeoPoint { latitude: p.0, longitude: p.1 }).collect(),
+        };
+        let route = Navigator::new(
+            vec![
+                step("Proceed to the route", &[(37.330252, -122.0281043)]),
+                step("Take a left onto Orange Tree Ln", &[(37.330252, -122.0281043), (37.3302474, -122.0251652)]),
+                step(
+                    "Take a right onto E Homestead Rd",
+                    &[(37.3302474, -122.0251652), (37.3312842, -122.0251663), (37.3376646, -122.0233008)],
+                ),
+                step("The destination is on your right", &[(37.3376646, -122.0233008), (37.3377021, -122.0164591)]),
+            ],
+            String::new(),
+        )
+        .unwrap();
+        let guide = |latitude, longitude| route.update(GeoPoint { latitude, longitude }, 5.0);
+        let first = guide(37.33025, -122.0270);
+        assert_eq!((first.instruction.as_str(), first.turn), ("Take a left onto Orange Tree Ln", Turn::Left));
+        assert!((first.meters_to_turn - 162.0).abs() < 5.0, "{first:?}");
+        let second = guide(37.3309, -122.0251652);
+        assert_eq!((second.instruction.as_str(), second.turn), ("Take a right onto E Homestead Rd", Turn::Right));
+        assert_eq!(guide(37.33768, -122.0200).turn, Turn::Arrive);
     }
 
     #[test]
