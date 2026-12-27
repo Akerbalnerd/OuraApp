@@ -46,7 +46,7 @@ ring after another reset.
 
 ## Build it
 
-You need a Mac with Xcode 26 or later, [Rust](https://rustup.rs) and
+You need a Mac with Xcode 26 or later (as new as your iPhone's iOS, so Xcode 27.3 for iOS 27.3), [Rust](https://rustup.rs) and
 [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
 
 ```sh
