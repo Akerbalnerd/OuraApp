@@ -1,0 +1,75 @@
+import XCTest
+
+/// Drives the app against the simulated ring: pairing, download, analysis, every screen, live
+/// heart rate and the export to the simulator's Apple Health.
+final class SampleDataTests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUp() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["-sampleData", "-exportSampleData"]
+    }
+
+    private func keepScreenshot(_ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    private func waitForSync() {
+        XCTAssertTrue(app.buttons["Sync"].waitForExistence(timeout: 120), "the first sync did not finish")
+    }
+
+    func testEveryScreenShowsData() {
+        app.launch()
+        waitForSync()
+        XCTAssertTrue(app.staticTexts["Last night"].exists)
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+        keepScreenshot("today")
+
+        app.tabBars.buttons["Sleep"].tap()
+        XCTAssertTrue(app.staticTexts["REM"].firstMatch.waitForExistence(timeout: 10))
+        keepScreenshot("sleep")
+        app.buttons["Earlier night"].tap()
+        XCTAssertTrue(app.buttons["Later night"].isEnabled)
+
+        app.tabBars.buttons["Trends"].tap()
+        XCTAssertTrue(app.staticTexts["Trends"].waitForExistence(timeout: 10))
+        keepScreenshot("trends")
+
+        app.tabBars.buttons["Ring"].tap()
+        XCTAssertTrue(app.staticTexts["82 %"].waitForExistence(timeout: 10))
+        keepScreenshot("ring")
+    }
+
+    func testLiveHeartRate() {
+        app.launch()
+        waitForSync()
+        app.buttons["Live heart rate"].tap()
+        let bpm = app.descendants(matching: .any)["live-bpm"].firstMatch
+        XCTAssertTrue(bpm.waitForExistence(timeout: 20))
+        keepScreenshot("live")
+        app.buttons["Done"].tap()
+        // The ring is free again for the next thing.
+        app.buttons["Sync"].tap()
+        waitForSync()
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+    }
+
+    func testExportToAppleHealth() {
+        app.launch()
+        waitForSync()
+        app.tabBars.buttons["Ring"].tap()
+        app.buttons["Connect Apple Health"].tap()
+        let all = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Turn On All'")).firstMatch
+        XCTAssertTrue(all.waitForExistence(timeout: 30), app.debugDescription)
+        all.tap()
+        app.buttons["Allow"].firstMatch.tap()
+        let updated = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Updated'")).firstMatch
+        XCTAssertTrue(updated.waitForExistence(timeout: 120), app.debugDescription)
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+        keepScreenshot("health")
+    }
+}

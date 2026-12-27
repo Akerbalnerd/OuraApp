@@ -1,0 +1,10 @@
+target/
+*.xcodeproj/
+ios/Generated/
+build/
+DerivedData/
+.DS_Store
+*.db
+*.key
+ios/App/Info.plist
+ios/App/OuraApp.entitlements
