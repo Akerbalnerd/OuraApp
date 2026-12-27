@@ -18,6 +18,11 @@ final class SampleDataTests: XCTestCase {
         add(attachment)
     }
 
+    /// A row's label and value can be one element, so match on part of the text.
+    private func element(_ comparison: String, _ text: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label \(comparison) %@", text)).firstMatch
+    }
+
     private func waitForSync() {
         XCTAssertTrue(app.buttons["Sync"].waitForExistence(timeout: 120), "the first sync did not finish")
     }
@@ -40,7 +45,7 @@ final class SampleDataTests: XCTestCase {
         keepScreenshot("trends")
 
         app.tabBars.buttons["Ring"].tap()
-        XCTAssertTrue(app.staticTexts["82 %"].waitForExistence(timeout: 10))
+        XCTAssertTrue(element("CONTAINS", "82 %").waitForExistence(timeout: 10), app.debugDescription)
         keepScreenshot("ring")
     }
 
@@ -63,11 +68,11 @@ final class SampleDataTests: XCTestCase {
         waitForSync()
         app.tabBars.buttons["Ring"].tap()
         app.buttons["Connect Apple Health"].tap()
-        let all = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Turn On All'")).firstMatch
+        let all = element("BEGINSWITH", "Turn On All")
         XCTAssertTrue(all.waitForExistence(timeout: 30), app.debugDescription)
         all.tap()
         app.buttons["Allow"].firstMatch.tap()
-        let updated = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Updated'")).firstMatch
+        let updated = element("CONTAINS", "Updated")
         XCTAssertTrue(updated.waitForExistence(timeout: 120), app.debugDescription)
         XCTAssertFalse(app.alerts.firstMatch.exists)
         keepScreenshot("health")

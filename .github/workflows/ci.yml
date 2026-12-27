@@ -44,6 +44,24 @@ jobs:
         run: |
           xcrun xcresulttool export attachments \
             --path "$RUNNER_TEMP/tests.xcresult" --output-path "$RUNNER_TEMP/screenshots" || true
+      # Temporary: puts small copies in the log, where they can be read without the artifact store.
+      - name: Print screenshots
+        if: always()
+        working-directory: ${{ runner.temp }}/screenshots
+        run: |
+          python3 - <<'EOF'
+          import base64, json, pathlib, subprocess
+          for test in json.load(open("manifest.json")):
+              for item in test["attachments"]:
+                  file, name = item["exportedFileName"], item["suggestedHumanReadableName"]
+                  if name.startswith("App UI hierarchy"):
+                      print("HIERARCHY", test["testIdentifier"], pathlib.Path(file).read_text(), sep="\n")
+                  if file.endswith(".png"):
+                      subprocess.run(["sips", "-Z", "1600", "-s", "format", "jpeg", "-s", "formatOptions", "75", file, "--out", "small.jpg"], check=True, capture_output=True)
+                      data = base64.b64encode(pathlib.Path("small.jpg").read_bytes()).decode()
+                      for i in range(0, len(data), 4000):
+                          print("SHOT", name.split("_")[0], data[i:i + 4000])
+          EOF
       - uses: actions/upload-artifact@v4
         if: always()
         with:
