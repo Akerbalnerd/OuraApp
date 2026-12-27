@@ -48,8 +48,9 @@ targets:
         BGTaskSchedulerPermittedIdentifiers: [com.akerbalnerd.ouraapp.sync]
         ITSAppUsesNonExemptEncryption: false
         NSBluetoothAlwaysUsageDescription: Connects to your ring to download its measurements.
+        NSAlarmKitUsageDescription: Wakes you at the time you set, or a little earlier when you start to stir.
         NSHealthShareUsageDescription: Uses your age, sex, height and weight to work out calories and sleep stages.
-        NSHealthUpdateUsageDescription: Adds the heart rate, sleep, breathing, oxygen and energy your ring measured to Apple Health.
+        NSHealthUpdateUsageDescription: Adds the heart rate, sleep, breathing, oxygen and energy your ring measured to Apple Health, and your breathing sessions.
   OuraAppUITests:
     type: bundle.ui-testing
     platform: iOS

@@ -41,6 +41,7 @@ final class RingFinder: NSObject, @unchecked Sendable {
     private struct Attempt {
         let id = UUID()
         let known: UUID?
+        let start: Date
         let done: (Result<RingConnection, Error>) -> Void
         var peripheral: CBPeripheral?
         var connection: RingConnection?
@@ -50,16 +51,21 @@ final class RingFinder: NSObject, @unchecked Sendable {
     private var current: RingConnection?
 
     /// Connect to the ring iOS knows as `known`, or to the first ring that shows up.
-    func connect(known: UUID?, timeout: TimeInterval) async throws -> RingConnection {
+    ///
+    /// With a `start` in the future, iOS holds the connection back until then and wakes the app
+    /// for it. The timeout counts from there.
+    func connect(known: UUID?, start: Date = .now, timeout: TimeInterval) async throws -> RingConnection {
         try await withCheckedThrowingContinuation { continuation in
             queue.async { [self] in
                 guard attempt == nil else {
                     continuation.resume(throwing: RingError.busy)
                     return
                 }
-                let new = Attempt(known: known) { continuation.resume(with: $0) }
+                let new = Attempt(known: known, start: start) { continuation.resume(with: $0) }
                 attempt = new
-                queue.asyncAfter(deadline: .now() + timeout) { [weak self] in
+                // By the clock on the wall: the other kind stands still while the iPhone sleeps.
+                let wait = max(0, start.timeIntervalSinceNow) + timeout
+                queue.asyncAfter(wallDeadline: .now() + wait) { [weak self] in
                     guard let self, let attempt = self.attempt, attempt.id == new.id else { return }
                     let found = attempt.peripheral?.state == .connected
                     self.finish(.failure(
@@ -67,6 +73,15 @@ final class RingFinder: NSObject, @unchecked Sendable {
                     ))
                 }
                 begin()
+            }
+        }
+    }
+
+    /// Give up a connection that iOS is still holding back, so the ring is free for others.
+    func stopWaiting() {
+        queue.async { [self] in
+            if let attempt, attempt.start > .now, attempt.connection == nil {
+                finish(.failure(CancellationError()))
             }
         }
     }
@@ -109,7 +124,9 @@ final class RingFinder: NSObject, @unchecked Sendable {
     private func open(_ peripheral: CBPeripheral) {
         central.stopScan()
         attempt?.peripheral = peripheral
-        central.connect(peripheral)
+        let delay = attempt?.start.timeIntervalSinceNow ?? 0
+        central.connect(
+            peripheral, options: delay > 1 ? [CBConnectPeripheralOptionStartDelayKey: Int(delay) as NSNumber] : nil)
     }
 
     private func finish(_ result: Result<RingConnection, Error>) {

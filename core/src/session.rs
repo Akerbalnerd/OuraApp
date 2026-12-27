@@ -10,11 +10,13 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use oura_link::client::{BatchProgress, SyncOutcome};
 use oura_link::{Error, OuraClient};
 use oura_protocol::device::ring_identity;
-use oura_protocol::protocol::{feature, feature_mode, subscription_mode, CAPTURE_FEATURES};
+use oura_link::transport::Transport;
+use oura_protocol::protocol::{self, feature, feature_mode, subscription_mode, CAPTURE_FEATURES};
 use oura_store::Store;
 use tokio::runtime::Runtime;
 use tokio::sync::Notify;
 
+use crate::motion::{Detector, Gesture, Sensitivity};
 use crate::sim::SimulatedRing;
 use crate::transport::{Link, LinkTransport, RingLink};
 use crate::CoreError;
@@ -70,6 +72,13 @@ pub trait LiveHeartRateObserver: Send + Sync {
     fn beat(&self, bpm: u16, interval_ms: u16);
 }
 
+#[uniffi::export(with_foreign)]
+pub trait MotionObserver: Send + Sync {
+    fn gesture(&self, gesture: Gesture);
+    /// Once a second: how much the hand moved, in g per reading.
+    fn movement(&self, level: f64);
+}
+
 /// A new random key for a ring. Save it before calling [`RingSession::pair`]: a ring whose key
 /// is lost can only be factory-reset.
 #[uniffi::export]
@@ -86,6 +95,7 @@ pub struct RingSession {
     /// Held for the length of a call, so calls never interleave on the link.
     runtime: Mutex<Runtime>,
     stop_live: Notify,
+    stop_motion: Notify,
 }
 
 #[uniffi::export]
@@ -220,6 +230,51 @@ impl RingSession {
         self.stop_live.notify_one();
     }
 
+    /// Watch the hand's movement for up to `seconds`, or until [`Self::stop_motion`]. The ring
+    /// sends about 50 readings a second meanwhile, which uses more battery than wearing it.
+    pub fn watch_motion(
+        &self,
+        seconds: u32,
+        sensitivity: Sensitivity,
+        observer: Arc<dyn MotionObserver>,
+    ) -> Result<(), CoreError> {
+        self.run(async {
+            let mut detector = Detector::new(sensitivity);
+            let stream = self.client.stream_accelerometer(
+                Duration::from_secs(seconds.into()),
+                |sample| {
+                    let step = detector.add(sample);
+                    if let Some(gesture) = step.gesture {
+                        observer.gesture(gesture);
+                    }
+                    if let Some(level) = step.movement {
+                        observer.movement(level);
+                    }
+                },
+            );
+            let finished = tokio::select! {
+                result = stream => Some(result),
+                _ = self.stop_motion.notified() => None,
+            };
+            match finished {
+                Some(result) => result.map_err(|e| self.error(e))?,
+                // The stream was dropped before it could tell the ring to stop.
+                None => {
+                    let link = LinkTransport(self.link.clone());
+                    let _ = link.write(&protocol::req_realtime_off()).await;
+                }
+            }
+            if self.link.is_closed() {
+                return Err(CoreError::LinkLost);
+            }
+            Ok(())
+        })
+    }
+
+    pub fn stop_motion(&self) {
+        self.stop_motion.notify_one();
+    }
+
     /// The measurements the ring can take by itself, and whether they are on.
     pub fn features(&self) -> Result<Vec<FeatureState>, CoreError> {
         self.run(async { Ok(self.read_features().await) })
@@ -248,6 +303,7 @@ impl RingSession {
             link,
             runtime: Mutex::new(runtime),
             stop_live: Notify::new(),
+            stop_motion: Notify::new(),
         })
     }
 
@@ -567,6 +623,51 @@ mod tests {
         // Back to measuring by itself.
         let features = bench.session.features().unwrap();
         assert_eq!(features[0].enabled, Some(true));
+    }
+
+    #[derive(Default)]
+    struct Motions(Mutex<(Vec<Gesture>, Vec<f64>)>);
+    impl MotionObserver for Motions {
+        fn gesture(&self, gesture: Gesture) {
+            self.0.lock().unwrap().0.push(gesture);
+        }
+        fn movement(&self, level: f64) {
+            self.0.lock().unwrap().1.push(level);
+        }
+    }
+
+    #[test]
+    fn motion_streams_gestures_and_stops() {
+        let bench = Bench::new();
+        bench.pair();
+        let seen = Arc::new(Motions::default());
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                std::thread::sleep(Duration::from_millis(4500));
+                bench.session.stop_motion();
+            });
+            bench.session.watch_motion(30, Sensitivity::Medium, seen.clone()).unwrap();
+        });
+        let seen = seen.0.lock().unwrap();
+        assert_eq!(seen.0, [Gesture::DoubleTap]);
+        assert!((2..=5).contains(&seen.1.len()), "{:?}", seen.1);
+        bench.session.features().expect("the ring is free for other requests");
+    }
+
+    #[test]
+    fn a_late_drink_shows_in_the_sample_nights() {
+        let bench = Bench::new();
+        bench.pair();
+        bench.sync();
+        let health = HealthStore::open(bench.path()).unwrap();
+        health.analyze(profile()).unwrap();
+        let nights = health.nights(0, i64::MAX).unwrap();
+        let pick = |late: bool| -> Vec<f64> {
+            let chosen = nights.iter().enumerate().filter(|(i, _)| (i % 2 == 1) == late);
+            chosen.filter_map(|(_, n)| n.resting_heart_rate).collect()
+        };
+        let c = crate::compare_nights(pick(true), pick(false)).unwrap();
+        assert!(c.low > 0.0, "{c:?}");
     }
 
     #[test]

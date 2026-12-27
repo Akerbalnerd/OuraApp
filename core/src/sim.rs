@@ -33,6 +33,8 @@ struct State {
     modes: [u8; 16],
     /// Number of the running live stream, if any.
     live: Option<u32>,
+    /// The same for the motion stream.
+    motion: Option<u32>,
     streams: u32,
 }
 
@@ -47,6 +49,7 @@ impl SimulatedRing {
                 events: record(boot_unix, now),
                 modes: [feature_mode::OFF; 16],
                 live: None,
+                motion: None,
                 streams: 0,
             })),
             link: Mutex::new(Weak::new()),
@@ -71,28 +74,57 @@ impl RingLink for SimulatedRing {
         let link = self.link.lock().unwrap().clone();
         let (Some(ring), Some(request)) = (link.upgrade(), Packet::parse(&data)) else { return };
         let mut state = self.state.lock().unwrap();
-        let live_before = state.live;
+        let (live_before, motion_before) = (state.live, state.motion);
         let answers = state.answer(&request);
-        let live = state.live;
+        let (live, motion) = (state.live, state.motion);
         drop(state);
         for answer in answers {
             ring.receive(answer.encode());
         }
         if live.is_some() && live != live_before {
-            let state = self.state.clone();
+            let (state, link) = (self.state.clone(), link.clone());
             std::thread::spawn(move || stream_heart_rate(&state, live, &link));
+        }
+        if motion.is_some() && motion != motion_before {
+            let state = self.state.clone();
+            std::thread::spawn(move || stream_motion(&state, motion, &link));
         }
     }
 }
 
-/// Send one beat after the other until the stream is stopped or the app is gone.
+/// Send a hand at rest that double-taps every six seconds, first after two.
+fn stream_motion(state: &Mutex<State>, stream: Option<u32>, link: &Weak<Link>) {
+    for frame in 0u32.. {
+        let Some(ring) = link.upgrade().filter(|l| !l.is_closed()) else { return };
+        if state.lock().unwrap().motion != stream {
+            return;
+        }
+        // Two readings to a frame, 50 readings a second.
+        let force = if matches!(frame % 150, 50 | 57) { 14_000i16 } else { 0 };
+        let tremble = (frame % 5) as i16 * 8;
+        let mut data = vec![0x33, 14, 50, frame as u8];
+        for _ in 0..2 {
+            for axis in [900 + tremble, 1200, 8000 + force] {
+                data.extend(axis.to_le_bytes());
+            }
+        }
+        ring.receive(data);
+        drop(ring);
+        std::thread::sleep(Duration::from_millis(40));
+    }
+}
+
+/// Send one beat after the other until the stream is stopped or the app is gone. The rate
+/// follows six breaths a minute.
 fn stream_heart_rate(state: &Mutex<State>, stream: Option<u32>, link: &Weak<Link>) {
-    for beat in 0u32.. {
+    let mut at = 0.0;
+    loop {
         let Some(ring) = link.upgrade().filter(|l| !l.is_closed()) else { return };
         if state.lock().unwrap().live != stream {
             return;
         }
-        let ibi = (960.0 + 45.0 * (f64::from(beat) / 4.0).sin()) as u16;
+        let ibi = (960.0 + 45.0 * (at / 10_000.0 * std::f64::consts::TAU).sin()) as u16;
+        at += f64::from(ibi);
         let [low, high] = ibi.to_le_bytes();
         // The top four bits say the beat is valid.
         ring.receive(vec![0x2f, 8, 0x28, feature::DAYTIME_HR, 0, 0, 0, 0, low, high | 0x10]);
@@ -112,6 +144,14 @@ impl State {
             return one(0x2f, vec![0x2f, 0x01]);
         }
         match request.tag {
+            0x06 => {
+                self.motion = None;
+                if p.first().is_some_and(|mask| mask & 0x20 != 0) {
+                    self.streams += 1;
+                    self.motion = Some(self.streams);
+                }
+                one(0x07, vec![0])
+            }
             // Firmware 2.12.3.
             0x08 => one(0x09, vec![2, 1, 0, 2, 12, 3, 1, 0, 1, 5, 0, 12, 1, 2, 3, 4, 5, 6]),
             0x0c => one(0x0d, vec![82, 0, 0, 0, 0, 0]),
@@ -249,8 +289,10 @@ fn record(boot_unix: i64, now: i64) -> Vec<(u32, u8, Vec<u8>)> {
         let end = (now - 3 * 3600 - night * 86_400) * 1000 + (noise.next() * 1.2e6) as i64;
         let start = end - minutes * 60_000;
         // Some nights are a little better than others.
-        let base = 51.0 + noise.bell() * 1.5;
-        let rmssd = 58.0 - (base - 51.0) * 4.0 + noise.bell() * 3.0;
+        // Every other one follows a late drink, for the app's sample experiment.
+        let drink = if night % 2 == 1 { 4.0 } else { 0.0 };
+        let base = 50.5 + drink + noise.bell() * 0.8;
+        let rmssd = 60.0 - (base - 51.0) * 3.0 + noise.bell() * 3.0;
         let warmth = noise.bell() * 0.12;
         sleep(&mut log, &mut noise, start, minutes, (base, rmssd, warmth), &ds);
         let window = [ds(start) as u32, ds(end) as u32];

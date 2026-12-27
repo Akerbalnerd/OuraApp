@@ -4,6 +4,9 @@ import Observation
 /// What the screens show, and the only place that starts work.
 @MainActor @Observable
 final class AppModel {
+    /// One for the whole app, because Shortcuts can start it without a screen.
+    static let shared = AppModel()
+
     enum Setup {
         case loading
         case needed
@@ -28,15 +31,27 @@ final class AppModel {
     private(set) var dataVersion = 0
     private(set) var beatsPerMinute: Int?
     private(set) var beatCount = 0
+    /// Of the live measurement that is running or ran last, at most a few minutes.
+    private(set) var beats: [Heartbeat] = []
+    private(set) var seenGestures: [SeenGesture] = []
+    private(set) var isListening = false
     var problem: String?
 
     let health = AppleHealth()
+    let gestures = GestureSettings()
+    let alarm = SmartAlarm()
+    private(set) var notebook = Notebook(file: URL.applicationSupportDirectory.appending(path: "notebook.json"))
     private(set) var store: HealthStore?
 
     @ObservationIgnored private let finder = RingFinder()
     @ObservationIgnored private var simulated: RingSession?
     @ObservationIgnored private var liveSession: RingSession?
     @ObservationIgnored private var lastOperation: Task<Void, Never>?
+    /// Listens for gestures or waits for the alarm. Steps aside for everything else.
+    @ObservationIgnored private var standingTask: Task<Void, Never>?
+    @ObservationIgnored private var standingSession: RingSession?
+    /// How much other work wants the ring.
+    @ObservationIgnored private var waitingWork = 0
 
     private static let sampleKey = Data(repeating: 7, count: 16)
     private let defaults = UserDefaults.standard
@@ -47,12 +62,21 @@ final class AppModel {
         guard setup == .loading else { return }
         if ProcessInfo.processInfo.arguments.contains("-sampleData") {
             await showSampleData()
-        } else if RingKey.load() != nil, let saved = SavedRing.load() {
+            return
+        }
+        openSaved()
+        await syncIfStale()
+    }
+
+    /// Everything about starting that needs no ring nearby.
+    func openSaved() {
+        guard setup == .loading else { return }
+        if RingKey.load() != nil, let saved = SavedRing.load() {
             ring = saved
             lastSync = defaults.object(forKey: "lastSync") as? Date
             openStore(in: Self.dataDirectory)
             setup = .ring
-            await syncIfStale()
+            if alarm.isSet { waitForAlarm() }
         } else {
             setup = .needed
         }
@@ -108,6 +132,7 @@ final class AppModel {
             simulated = session
             ring = SavedRing(info: info, peripheral: UUID())
             openStore(in: directory)
+            notebook = .sample()
             setup = .sample
             await sync()
         } catch {
@@ -117,6 +142,11 @@ final class AppModel {
 
     /// Forget the ring and delete what was downloaded from it. Apple Health keeps its data.
     func removeRing() {
+        setListening(false)
+        clearAlarm()
+        if setup == .sample {
+            notebook = Notebook(file: URL.applicationSupportDirectory.appending(path: "notebook.json"))
+        }
         if setup == .ring {
             RingKey.delete()
             SavedRing.delete()
@@ -128,6 +158,7 @@ final class AppModel {
         store = nil
         simulated = nil
         ring = nil
+        seenGestures = []
         features = []
         lastSync = nil
         problem = nil
@@ -149,8 +180,11 @@ final class AppModel {
         if setup == .ring, !isBusy { await sync(quietly: true) }
     }
 
-    func sync(quietly: Bool = false) async {
-        guard !isBusy, let directory = currentDirectory else { return }
+    /// Returns whether the ring was reached and read to the end.
+    @discardableResult
+    func sync(quietly: Bool = false) async -> Bool {
+        guard !isBusy, let directory = currentDirectory else { return false }
+        var isComplete = false
         activity = .connecting
         defer { activity = .none }
         problem = nil
@@ -170,11 +204,13 @@ final class AppModel {
             }
             lastSync = .now
             if setup == .ring { defaults.set(lastSync, forKey: "lastSync") }
+            isComplete = true
         } catch {
             if !quietly { show(error) }
         }
         // Also after a broken download: whatever did arrive is worth showing.
         await analyze()
+        return isComplete
     }
 
     private func downloaded(_ events: Int) {
@@ -190,10 +226,27 @@ final class AppModel {
             let profile = await health.profile()
             _ = try await inBackground { try store.analyze(profile: profile) }
             dataVersion += 1
+            if setup == .ring { checkRules() }
             if exportsToHealth { try await health.export(from: store) }
         } catch {
             show(error)
         }
+    }
+
+    private func checkRules() {
+        guard let nights = try? store?.mainNights(), let last = nights.last,
+              last.end.timeIntervalSinceNow > -86_400 else { return }
+        for (index, rule) in notebook.contents.rules.enumerated() where rule.checkedNight != last.id {
+            // Without its value the night is not complete yet, so look again after the next sync.
+            guard rule.measure.value(last) != nil else { continue }
+            notebook.contents.rules[index].checkedNight = last.id
+            if let message = rule.message(for: nights) { Notifier.send(title: rule.name, body: message) }
+        }
+    }
+
+    func saveMindfulMinutes(from start: Date, to end: Date) async {
+        guard exportsToHealth else { return }
+        do { try await health.saveMindfulMinutes(from: start, to: end) } catch { show(error) }
     }
 
     /// Invented data must never reach someone's health record. The simulator is the exception,
@@ -238,11 +291,14 @@ final class AppModel {
         do {
             try await withRing { [weak self] session in
                 self?.liveSession = session
-                let listener = HeartbeatListener { bpm in
+                self?.beats = []
+                let listener = HeartbeatListener { bpm, beat in
                     Task { @MainActor in
                         guard let self, self.liveSession != nil else { return }
                         self.beatsPerMinute = bpm
                         self.beatCount += 1
+                        self.beats.append(beat)
+                        if self.beats.count > 1500 { self.beats.removeFirst(500) }
                     }
                 }
                 try await withTaskCancellationHandler {
@@ -263,23 +319,156 @@ final class AppModel {
         beatsPerMinute = nil
     }
 
+    // MARK: Gestures and the smart alarm
+
+    func setListening(_ on: Bool) {
+        guard on != isListening, !(on && alarm.isSet) else { return }
+        isListening = on
+        stopStanding()
+        guard on else { return }
+        let end = Date(timeIntervalSinceNow: GestureSettings.longest)
+        standingTask = Task {
+            while !Task.isCancelled, Date.now < end {
+                do {
+                    try await withRing(standing: true) { [weak self] session in
+                        try await self?.listen(session, until: end)
+                    }
+                } catch is CancellationError {
+                    // Something else needed the ring. Queue up again behind it.
+                } catch {
+                    if !Task.isCancelled { show(error) }
+                    break
+                }
+            }
+            if !Task.isCancelled { isListening = false }
+        }
+    }
+
+    private func listen(_ session: RingSession, until end: Date) async throws {
+        let listener = MotionListener(onGesture: { gesture in
+            Task { @MainActor [weak self] in self?.recognized(gesture) }
+        })
+        let sensitivity = gestures.sensitivity
+        let seconds = UInt32(max(1, end.timeIntervalSinceNow))
+        try await inBackground {
+            try session.watchMotion(seconds: seconds, sensitivity: sensitivity, observer: listener)
+        }
+    }
+
+    private func recognized(_ gesture: Gesture) {
+        guard isListening else { return }
+        seenGestures.append(SeenGesture(gesture: gesture))
+        if gestures.notifies.contains(gesture) {
+            Notifier.send(title: gesture.name, body: "Recognized by your ring.")
+        }
+    }
+
+    func setAlarm(time: Date, window: TimeInterval) async {
+        do {
+            try await alarm.set(time: time, window: window)
+            setListening(false)
+            waitForAlarm()
+        } catch {
+            show(error)
+        }
+    }
+
+    func clearAlarm() {
+        guard alarm.isSet else { return }
+        alarm.clear()
+        stopStanding()
+    }
+
+    /// Reaches the ring when the wake-up window starts and rings once the wearer stirs. If
+    /// anything here fails, the alarm still rings at its latest time.
+    private func waitForAlarm() {
+        stopStanding()
+        standingTask = Task {
+            while !Task.isCancelled, let start = alarm.windowStart, let end = alarm.date, end > .now {
+                do {
+                    try await withRing(standing: true, start: start, timeout: max(1, end.timeIntervalSinceNow)) {
+                        [weak self] session in
+                        try await self?.watchForStirring(session, until: end)
+                    }
+                } catch is CancellationError {
+                    // Something else needed the ring. Queue up again behind it.
+                } catch {
+                    // Out of reach. Try again until it is time.
+                    try? await Task.sleep(for: .seconds(5))
+                }
+            }
+        }
+    }
+
+    private func watchForStirring(_ session: RingSession, until end: Date) async throws {
+        let detector = StirDetector()
+        let listener = MotionListener(onMovement: { level in
+            guard detector.add(movement: level) else { return }
+            // Ends the call below, and with it this watch.
+            session.stopMotion()
+            Task { @MainActor [weak self] in await self?.alarm.ringNow() }
+        })
+        let seconds = UInt32(max(1, end.timeIntervalSinceNow))
+        try await inBackground {
+            try session.watchMotion(seconds: seconds, sensitivity: .low, observer: listener)
+        }
+    }
+
+    private func stopStanding() {
+        standingTask?.cancel()
+        standingTask = nil
+        interruptStanding()
+    }
+
+    private func interruptStanding() {
+        standingSession?.stopMotion()
+        finder.stopWaiting()
+    }
+
     /// Runs `work` on an unlocked connection, after everything that was asked for earlier.
-    private func withRing(_ work: @escaping @MainActor (RingSession) async throws -> Void) async throws {
+    ///
+    /// `standing` work goes on until something else needs the ring. It then ends early and has to
+    /// queue up again.
+    private func withRing(
+        standing: Bool = false, start: Date = .now, timeout: TimeInterval = 30,
+        _ work: @escaping @MainActor (RingSession) async throws -> Void
+    ) async throws {
         let earlier = lastOperation
+        var interrupting: Task<Void, Never>?
+        if !standing {
+            waitingWork += 1
+            // Repeated, because standing work can be at a point where it does not hear it.
+            interrupting = Task {
+                while !Task.isCancelled {
+                    interruptStanding()
+                    try? await Task.sleep(for: .seconds(1))
+                }
+            }
+        }
+        defer {
+            if !standing { waitingWork -= 1 }
+            interrupting?.cancel()
+        }
         let operation = Task { @MainActor in
             await earlier?.value
+            interrupting?.cancel()
             try Task.checkCancellation()
+            if standing, waitingWork > 0 { throw CancellationError() }
             if let simulated {
+                if standing { standingSession = simulated }
+                defer { if standing { standingSession = nil } }
                 return try await work(simulated)
             }
             guard let key = RingKey.load(), let ring else { return }
-            let connection = try await finder.connect(known: ring.peripheral, timeout: 30)
+            let connection = try await finder.connect(known: ring.peripheral, start: start, timeout: timeout)
             defer { finder.disconnect() }
             let session = connection.session!
             let info = try await inBackground { try session.connect(key: key) }
             let updated = SavedRing(info: info, peripheral: connection.identifier)
             updated.save()
             self.ring = updated
+            if standing { standingSession = session }
+            defer { if standing { standingSession = nil } }
             try await work(session)
         }
         lastOperation = Task { _ = await operation.result }

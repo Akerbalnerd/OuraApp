@@ -6,23 +6,6 @@ struct TrendsView: View {
     @State private var days = 14
     @State private var nights: [Night] = []
 
-    private struct Trend: Identifiable {
-        let name: String
-        let unit: String
-        var digits = 0
-        let value: (Night) -> Double?
-        var id: String { name }
-    }
-
-    private static let trends = [
-        Trend(name: "Time asleep", unit: "h", digits: 1) { $0.segments.isEmpty ? nil : Double($0.asleepS) / 3600 },
-        Trend(name: "Resting heart rate", unit: "bpm") { $0.restingHeartRate },
-        Trend(name: "HRV", unit: "ms") { $0.hrvMs },
-        Trend(name: "Breathing", unit: "/min", digits: 1) { $0.respiratoryRate },
-        Trend(name: "Blood oxygen", unit: "%", digits: 1) { $0.oxygenPercent },
-        Trend(name: "Skin temperature", unit: "°C", digits: 1) { $0.temperatureC },
-    ]
-
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -33,11 +16,11 @@ struct TrendsView: View {
                         Text("3 months").tag(90)
                     }
                     .pickerStyle(.segmented)
-                    ForEach(Self.trends) { trend in
+                    ForEach(NightMeasure.allCases) { measure in
                         TrendCard(
-                            name: trend.name, unit: trend.unit, digits: trend.digits, days: days,
+                            name: measure.name, unit: measure.unit, digits: measure.digits, days: days,
                             points: nights.compactMap { night in
-                                trend.value(night).map { (Calendar.current.startOfDay(for: night.end), $0) }
+                                measure.value(night).map { (Calendar.current.startOfDay(for: night.end), $0) }
                             }
                         )
                     }
@@ -52,12 +35,7 @@ struct TrendsView: View {
 
     private func load() {
         let from = Calendar.current.date(byAdding: .day, value: -days, to: .now) ?? .now
-        let all = (try? model.store?.nights(fromMs: from.ms, toMs: .max)) ?? []
-        // One value per day: a nap must not stand next to the night.
-        let byDay = Dictionary(grouping: all) { Calendar.current.startOfDay(for: $0.end) }
-        nights = byDay.values
-            .compactMap { $0.max { $0.endMs - $0.startMs < $1.endMs - $1.startMs } }
-            .sorted { $0.startMs < $1.startMs }
+        nights = (try? model.store?.mainNights(from: from)) ?? []
     }
 }
 

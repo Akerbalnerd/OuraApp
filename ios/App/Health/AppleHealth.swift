@@ -43,13 +43,14 @@ final class AppleHealth {
     }()
 
     private static let sleep = HKCategoryType(.sleepAnalysis)
+    private static let mindful = HKCategoryType(.mindfulSession)
     private static let restingHeartRate = HKQuantityType(.restingHeartRate)
 
     // MARK: Access
 
     func requestAccess() async throws {
         guard HKHealthStore.isHealthDataAvailable() else { return }
-        let write: Set<HKSampleType> = Set(Self.quantities.map(\.type)).union([Self.sleep, Self.restingHeartRate])
+        let write: Set<HKSampleType> = Set(Self.quantities.map(\.type)).union([Self.sleep, Self.restingHeartRate, Self.mindful])
         let read: Set<HKObjectType> = [
             HKQuantityType(.bodyMass), HKQuantityType(.height),
             HKCharacteristicType(.dateOfBirth), HKCharacteristicType(.biologicalSex),
@@ -196,6 +197,12 @@ final class AppleHealth {
         var all = defaults.dictionary(forKey: "healthBookmarks") ?? [:]
         all[type.identifier] = Int(revision)
         defaults.set(all, forKey: "healthBookmarks")
+    }
+
+    func saveMindfulMinutes(from start: Date, to end: Date) async throws {
+        guard hasAsked, mayWrite(Self.mindful) else { return }
+        let value = HKCategoryValue.notApplicable.rawValue
+        try await store.save(HKCategorySample(type: Self.mindful, value: value, start: start, end: end))
     }
 
     /// For when the ring's data is deleted: its revisions start over.

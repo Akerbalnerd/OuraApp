@@ -1,10 +1,15 @@
 import BackgroundTasks
 import SwiftUI
+import UserNotifications
 
 @main
 struct OuraApp: App {
-    @State private var model = AppModel()
+    @State private var model = AppModel.shared
     @Environment(\.scenePhase) private var phase
+
+    init() {
+        UNUserNotificationCenter.current().delegate = ForegroundNotifications.shared
+    }
 
     var body: some Scene {
         WindowGroup {

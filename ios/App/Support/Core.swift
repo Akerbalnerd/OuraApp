@@ -22,14 +22,14 @@ final class SyncProgress: SyncObserver, @unchecked Sendable {
 }
 
 final class HeartbeatListener: LiveHeartRateObserver, @unchecked Sendable {
-    private let onBeat: @Sendable (Int) -> Void
+    private let onBeat: @Sendable (Int, Heartbeat) -> Void
 
-    init(_ onBeat: @escaping @Sendable (Int) -> Void) {
+    init(_ onBeat: @escaping @Sendable (Int, Heartbeat) -> Void) {
         self.onBeat = onBeat
     }
 
     func beat(bpm: UInt16, intervalMs: UInt16) {
-        onBeat(Int(bpm))
+        onBeat(Int(bpm), Heartbeat(atMs: Date.now.ms, intervalMs: Double(intervalMs)))
     }
 }
 

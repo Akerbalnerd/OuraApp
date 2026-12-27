@@ -14,6 +14,7 @@ struct RootView: View {
                     TodayView().tabItem { Label("Today", systemImage: "heart.text.square") }
                     SleepView().tabItem { Label("Sleep", systemImage: "bed.double") }
                     TrendsView().tabItem { Label("Trends", systemImage: "chart.xyaxis.line") }
+                    ToolsView().tabItem { Label("Tools", systemImage: "wand.and.stars") }
                     RingView().tabItem { Label("Ring", systemImage: "circle.circle") }
                 }
             }

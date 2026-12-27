@@ -7,14 +7,18 @@
 
 mod clock;
 mod health;
+mod insights;
 mod metrics;
+mod motion;
 pub mod session;
 mod sim;
 mod transport;
 
 pub use health::{HealthStore, Night, Profile, Sample, SampleKind, Segment, Sex, SleepStage};
+pub use insights::{breathing_swing, compare_nights, difference_from_usual, Comparison, Heartbeat};
+pub use motion::{Gesture, Sensitivity, StirDetector};
 pub use session::{
-    generate_key, FeatureState, LiveHeartRateObserver, RingInfo, RingSession, SyncObserver,
+    generate_key, FeatureState, LiveHeartRateObserver, MotionObserver, RingInfo, RingSession, SyncObserver,
     SyncReport,
 };
 pub use transport::RingLink;
