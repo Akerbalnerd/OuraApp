@@ -49,16 +49,6 @@ jobs:
       - name: Test on a simulator
         working-directory: ios
         run: |
-          # Temporary: records what the app does whenever it is busy for long.
-          (busy=0; n=0; while sleep 4; do
-            pid=$(pgrep -x OuraApp | tail -1); [ -n "$pid" ] || { busy=0; continue; }
-            cpu=$(ps -o %cpu= -p "$pid" | cut -d. -f1 | tr -d ' ')
-            if [ "${cpu:-0}" -ge 60 ]; then busy=$((busy+1)); else busy=0; fi
-            if [ "$busy" -ge 2 ] && [ "$n" -lt 12 ]; then
-              n=$((n+1)); echo "=== $(date -u +%T) cpu $cpu load $(sysctl -n vm.loadavg)" >> "$RUNNER_TEMP/busy.txt"
-              sample "$pid" 1 -mayDie -file "$RUNNER_TEMP/one.txt" >/dev/null 2>&1; head -90 "$RUNNER_TEMP/one.txt" >> "$RUNNER_TEMP/busy.txt"
-            fi
-          done) &
           xcodebuild test -project OuraApp.xcodeproj -scheme OuraApp \
             -destination 'platform=iOS Simulator,name=iPhone 17' \
             -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/tests.xcresult" -quiet
@@ -68,33 +58,6 @@ jobs:
           xcrun xcresulttool export attachments \
             --path "$RUNNER_TEMP/tests.xcresult" --output-path "$RUNNER_TEMP/screenshots" || true
           xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/tests.xcresult" || true
-          cut -c1-220 "$RUNNER_TEMP/busy.txt" | sed 's/^/BUSY /' || true
-          xcrun xcresulttool get test-results activities --path "$RUNNER_TEMP/tests.xcresult" \
-            --test-id "SampleDataTests/testGlasses()" --compact | python3 -c '
-          import json, sys
-          def show(items, depth=0):
-              for i in items:
-                  print("STEP", i.get("startTime"), "  " * depth + i.get("title", "")[:200])
-                  show(i.get("childActivities", []), depth + 1)
-          for run in json.load(sys.stdin)["testRuns"]: show(run["activities"])' || true
-      # Temporary: puts small copies in the log, where they can be read without the artifact store.
-      - name: Print screenshots
-        if: always()
-        working-directory: ${{ runner.temp }}/screenshots
-        run: |
-          python3 - <<'EOF'
-          import base64, json, pathlib, subprocess
-          for test in json.load(open("manifest.json")):
-              for item in test["attachments"]:
-                  file, name = item["exportedFileName"], item["suggestedHumanReadableName"]
-                  if name.startswith("App UI hierarchy"):
-                      print("HIERARCHY", test["testIdentifier"], pathlib.Path(file).read_text(), sep="\n")
-                  if file.endswith(".png"):
-                      subprocess.run(["sips", "-Z", "1600", "-s", "format", "jpeg", "-s", "formatOptions", "75", file, "--out", "small.jpg"], check=True, capture_output=True)
-                      data = base64.b64encode(pathlib.Path("small.jpg").read_bytes()).decode()
-                      for i in range(0, len(data), 4000):
-                          print("SHOT", name.split("_")[0], data[i:i + 4000])
-          EOF
       - uses: actions/upload-artifact@v4
         if: always()
         with:
