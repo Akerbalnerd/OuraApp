@@ -1,0 +1,45 @@
+[package]
+name = "oura-app-core"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Ring session, storage and health metrics for the iPhone app, built on open_oura"
+
+[lib]
+name = "oura_app_core"
+crate-type = ["lib", "staticlib", "cdylib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+bindgen = ["uniffi/cli"]
+
+[dependencies]
+# All four crates must stay on the same open_oura revision.
+oura-protocol = { git = "https://github.com/Akerbalnerd/open_oura", rev = "ef5d6c3ac1b22e320a096dcfe4480fc10907ef6f" }
+oura-link = { git = "https://github.com/Akerbalnerd/open_oura", rev = "ef5d6c3ac1b22e320a096dcfe4480fc10907ef6f", default-features = false }
+oura-analysis = { git = "https://github.com/Akerbalnerd/open_oura", rev = "ef5d6c3ac1b22e320a096dcfe4480fc10907ef6f" }
+oura-store = { git = "https://github.com/Akerbalnerd/open_oura", rev = "ef5d6c3ac1b22e320a096dcfe4480fc10907ef6f" }
+async-trait = "0.1"
+getrandom = "0.3"
+rusqlite = "0.31"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "1"
+tokio = { version = "1", features = ["sync", "time", "rt", "macros"] }
+unicode-normalization = "0.1"
+uniffi = "0.33"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+lto = true
+
+# Sleep staging is slow without optimisation.
+[profile.dev]
+opt-level = 2
